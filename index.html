@@ -165,6 +165,20 @@ main{flex:1;overflow-y:auto;padding:0 12px calc(env(safe-area-inset-bottom) + 10
 .kpis b{font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .crow{display:grid;grid-template-columns:4.6em minmax(0,1fr) 6.6em;align-items:center;gap:8px;padding:5px 0;font-size:14px}
 .crow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.crow{width:100%;border:0;background:none;color:inherit;text-align:left;font:inherit;font-size:14px;cursor:pointer;border-radius:10px;margin:0 -6px;padding:5px 6px;width:calc(100% + 12px)}
+button.crow:hover{background:var(--tint)}
+button.crow .nm::after{content:" ›";color:var(--mute)}
+button.crow[aria-expanded=true]{background:var(--tint)}
+button.crow[aria-expanded=true] .nm::after{content:" ⌄"}
+.drill{margin:2px 0 8px;padding:4px 10px 6px;border-left:3px solid var(--line);font-size:14px}
+.drill .drow{display:flex;align-items:center;gap:10px;width:100%;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.drill .drow:first-of-type{border-top:0}
+.drill .dt{flex:none;width:6em;white-space:nowrap;color:var(--mute);font-variant-numeric:tabular-nums;font-size:13px}
+.drill .mm b{font-size:14px}
+.drill .amt{color:var(--ink);font-size:14px}
+.dchips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 8px}
+.dchips span{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--tint);color:var(--ink);white-space:nowrap}
+.dsum{font-size:12px;color:var(--mute);padding:2px 0 4px}
 .track{display:block;height:12px}
 .fill{display:block;height:100%;min-width:2px;border-radius:0 4px 4px 0;background:var(--cout)}
 .fill.sv{background:var(--cin)}
@@ -483,6 +497,7 @@ function render(){
   }
   $('#grid').innerHTML=h;
   renderDetail();renderAccs();
+  if($('#ana').classList.contains('open')){const tp=$('#anaBody').scrollTop;renderAna();$('#anaBody').scrollTop=tp}
 }
 
 function renderAccs(){
@@ -593,7 +608,6 @@ function openSheet(t){
   $('#meta').textContent=meta.join(' · ');$('#meta').hidden=!meta.length;
   $('#err').textContent='';
   $('#back').classList.add('open');f.classList.add('open');
-  if(!t)$('#amt').focus({preventScroll:true});
 }
 function closeSheet(){$('#back').classList.remove('open');f.classList.remove('open');$('#accSheet').classList.remove('open');$('#setSheet').classList.remove('open');document.activeElement&&document.activeElement.blur()}
 
@@ -728,8 +742,30 @@ function catRows(names,s,p,base,sv){
   return names.map(c=>{
     const v=s.cat[c],pv=p.cat[c]||0,share=base?Math.round(v/base*100):0;
     const ch=pv?(v===pv?'변화 없음':sgnShort(v-pv)):'지난달 없음';
-    return `<div class="crow" title="${esc(c)} ${won(v)}, 비중 ${share}%, 지난달 ${won(pv)}"><span class="nm">${esc(c)}</span><span class="track"><span class="fill${sv?' sv':''}" style="width:${v/max*100}%"></span></span><span class="v">${won(v)}<small>${share}% · ${ch}</small></span></div>`;
+    const open=anaOpen.has('c:'+c);
+    return `<button type="button" class="crow" data-drill="c:${esc(c)}" aria-expanded="${open}" title="${esc(c)} ${won(v)}, 비중 ${share}%, 지난달 ${won(pv)}"><span class="nm">${esc(c)}</span><span class="track"><span class="fill${sv?' sv':''}" style="width:${v/max*100}%"></span></span><span class="v">${won(v)}<small>${share}% · ${ch}</small></span></button>${open?drillCat(c):''}`;
   }).join('');
+}
+const anaOpen=new Set();
+function monthItems(){const pre=ay+'-'+pad(am+1)+'-';return items.filter(t=>t.date.startsWith(pre))}
+function drillRows(list){
+  return list.map(t=>{
+    const [y,m,d]=t.date.split('-').map(Number);
+    return `<button type="button" class="drow" data-item="${t.id}"><span class="dt">${m}.${d} (${WD[new Date(y,m-1,d).getDay()]})</span><span class="mm"><b>${esc(t.memo||t.cat)}</b><small>${esc(t.cat)} · ${esc(accName(t.acc))}${t.by&&t.by!=='기존 데이터'?' · '+esc(t.by):''}</small></span><span class="amt">${won(t.amt)}</span></button>`;
+  }).join('');
+}
+function drillCat(c){
+  const list=monthItems().filter(t=>t.type==='out'&&t.cat===c).sort((a,b)=>b.date.localeCompare(a.date)||b.amt-a.amt);
+  if(!list.length)return '<div class="drill"><p class="none">내역이 없어요.</p></div>';
+  return `<div class="drill"><p class="dsum">${list.length}건 · 평균 ${won(Math.round(list.reduce((s,t)=>s+t.amt,0)/list.length))} · 누르면 수정</p>${drillRows(list)}</div>`;
+}
+function drillWd(w,elapsed){
+  const list=monthItems().filter(t=>t.type==='out'&&!SAVE.includes(t.cat)&&Number(t.date.slice(8))<=elapsed&&new Date(ay,am,Number(t.date.slice(8))).getDay()===w)
+    .sort((a,b)=>b.date.localeCompare(a.date)||b.amt-a.amt);
+  if(!list.length)return '<div class="drill"><p class="none">이 요일엔 쓴 돈이 없어요.</p></div>';
+  const by={};list.forEach(t=>by[t.cat]=(by[t.cat]||0)+t.amt);
+  const chips=Object.keys(by).sort((a,b)=>by[b]-by[a]).map(c=>`<span>${esc(c)} ${won(by[c])}</span>`).join('');
+  return `<div class="drill"><div class="dchips">${chips}</div>${drillRows(list)}</div>`;
 }
 function renderAna(){
   $('#aMonth').textContent=ay+'년 '+(am+1)+'월';
@@ -756,7 +792,7 @@ function renderAna(){
   /* 카테고리 */
   const sp=Object.keys(s.cat).filter(c=>!SAVE.includes(c)).sort((a,b)=>s.cat[b]-s.cat[a]);
   const sv=Object.keys(s.cat).filter(c=>SAVE.includes(c)).sort((a,b)=>s.cat[b]-s.cat[a]);
-  h+=`<div class="card"><h3>카테고리별 지출</h3><p class="cap">비중은 실제 소비 기준 · ▲▼는 ${isCur?'지난달 같은 기간':'지난달'} 대비</p>`;
+  h+=`<div class="card"><h3>카테고리별 지출</h3><p class="cap">카테고리를 누르면 내역이 보여요 · 비중은 실제 소비 기준 · ▲▼는 ${isCur?'지난달 같은 기간':'지난달'} 대비</p>`;
   h+=sp.length?catRows(sp,s,p,s.spend,false):'<p class="none">소비 내역이 없어요.</p>';
   if(sv.length)h+=`<p class="sub">저축·투자 (비중은 지출 전체 기준)</p>`+catRows(sv,s,p,s.o,true);
   h+='</div>';
@@ -775,8 +811,8 @@ function renderAna(){
     const tot=[0,0,0,0,0,0,0],cnt=[0,0,0,0,0,0,0];
     for(let d=1;d<=elapsed;d++){const w=new Date(ay,am,d).getDay();cnt[w]++;tot[w]+=s.days[d]||0}
     const avg=tot.map((t,w)=>cnt[w]?Math.round(t/cnt[w]):0),mx=Math.max(...avg,1),top=avg.indexOf(Math.max(...avg));
-    h+=`<div class="card"><h3>요일별 평균 소비</h3><p class="cap">${avg[top]?`<b style="color:var(--ink)">${WD[top]}요일</b>에 가장 많이 써요.`:'소비 내역이 없어요.'}</p>`+
-      avg.map((v,w)=>`<div class="crow" title="${WD[w]}요일 평균 ${won(v)}"><span class="nm">${WD[w]}요일</span><span class="track"><span class="fill" style="width:${v/mx*100}%"></span></span><span class="v">${won(v)}</span></div>`).join('')+'</div>';
+    h+=`<div class="card"><h3>요일별 평균 소비</h3><p class="cap">${avg[top]?`<b style="color:var(--ink)">${WD[top]}요일</b>에 가장 많이 써요. 요일을 누르면 내역이 보여요.`:'소비 내역이 없어요.'}</p>`+
+      avg.map((v,w)=>{const open=anaOpen.has('w:'+w);return `<button type="button" class="crow" data-drill="w:${w}" aria-expanded="${open}" title="${WD[w]}요일 평균 ${won(v)}"><span class="nm">${WD[w]}요일</span><span class="track"><span class="fill" style="width:${v/mx*100}%"></span></span><span class="v">${won(v)}<small>${cnt[w]}번 · 합계 ${short(tot[w])}</small></span></button>${open?drillWd(w,elapsed):''}`}).join('')+'</div>';
   }
 
   /* 큰 지출 */
@@ -795,14 +831,21 @@ function showTrend(k){
   const bal=t.i-t.o;
   $('#tinfo').innerHTML=`<b>${t.m+1}월</b> · 수입 ${won(t.i)} · 지출 ${won(t.o)}<br><span style="color:var(--mute)">남은 돈 ${signed(bal)}</span>`;
 }
-function openAna(){ay=vy;am=vm;renderAna();$('#ana').inert=false;$('#ana').classList.add('open');$('#anaBody').scrollTop=0}
+function openAna(){anaOpen.clear();ay=vy;am=vm;renderAna();$('#ana').inert=false;$('#ana').classList.add('open');$('#anaBody').scrollTop=0}
 function closeAna(){$('#ana').classList.remove('open');$('#ana').inert=true}
-function moveAna(n){am+=n;if(am<0){am=11;ay--}if(am>11){am=0;ay++}renderAna();$('#anaBody').scrollTop=0}
+function moveAna(n){anaOpen.clear();am+=n;if(am<0){am=11;ay--}if(am>11){am=0;ay++}renderAna();$('#anaBody').scrollTop=0}
 $('#anaBtn').addEventListener('click',openAna);
 $('#anaBack').addEventListener('click',closeAna);
 $('#aPrev').addEventListener('click',()=>moveAna(-1));
 $('#aNext').addEventListener('click',()=>moveAna(1));
 $('#anaBody').addEventListener('click',e=>{const b=e.target.closest('.tg');if(b)showTrend(Number(b.dataset.t))});
+$('#anaBody').addEventListener('click',e=>{
+  const it=e.target.closest('[data-item]');
+  if(it){const t=items.find(x=>x.id===Number(it.dataset.item));if(t)openSheet(t);return}
+  const d=e.target.closest('[data-drill]');if(!d)return;
+  const k=d.dataset.drill;anaOpen.has(k)?anaOpen.delete(k):anaOpen.add(k);
+  const top=$('#anaBody').scrollTop;renderAna();$('#anaBody').scrollTop=top;
+});
 $('#anaBody').addEventListener('pointerover',e=>{const b=e.target.closest('.tg');if(b&&e.pointerType==='mouse')showTrend(Number(b.dataset.t))});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#ana').classList.contains('open')&&!$('#back').classList.contains('open'))closeAna()});
 
@@ -866,6 +909,7 @@ async function start(){
   if(!items.length)render();
   await refresh();
 }
+{const app=document.querySelector('.app');app.addEventListener('scroll',()=>{if(app.scrollTop||app.scrollLeft){app.scrollTop=0;app.scrollLeft=0}})}
 start();
 }
 </script>
