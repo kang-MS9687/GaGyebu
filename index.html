@@ -211,6 +211,13 @@ main{flex:1;overflow-y:auto;padding:0 12px calc(env(safe-area-inset-bottom) + 10
 .meta[hidden]{display:none}
 #setSheet .lbl{margin-top:18px}
 #setSheet .acts{margin-top:8px}
+.loadbar{position:absolute;top:0;left:0;right:0;height:3px;overflow:hidden;z-index:25;opacity:0;transition:opacity .2s;pointer-events:none}
+.loadbar::before{content:"";position:absolute;top:0;bottom:0;width:40%;background:var(--fab);border-radius:3px;animation:lb 1.1s ease-in-out infinite}
+@keyframes lb{from{left:-40%}to{left:100%}}
+.loading .loadbar{opacity:1}
+@media(prefers-reduced-motion:reduce){.loadbar::before{animation:none;left:0;width:100%;opacity:.6}}
+.lgbox .spin{display:none}
+.lgbusy .spin{display:block;color:var(--mute);font-size:13px;margin-top:12px}
 </style>
 </head>
 <body>
@@ -341,10 +348,12 @@ main{flex:1;overflow-y:auto;padding:0 12px calc(env(safe-area-inset-bottom) + 10
       <input class="field" id="lgPw" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호">
       <p class="err" id="lgErr" role="alert"></p>
       <button type="submit" class="save" id="lgBtn">시작하기</button>
+      <p class="spin">비밀번호 확인하고 가계부 불러오는 중…<br>처음 한 번만 몇 초 걸려요</p>
     </form>
   </div>
 
   <div class="toast" id="toast" role="status"></div>
+  <div class="loadbar" aria-hidden="true"></div>
 </div>
 
 <script>
@@ -392,7 +401,7 @@ async function call(action,extra){
   }catch(e){throw new Error('연결이 안 돼요. 인터넷 연결을 확인해 주세요.')}
   if(!res||!res.ok){
     const code=res&&res.error;
-    if(code==='wrong_password'&&action!=='login')logout('비밀번호가 바뀌었어요. 다시 로그인해 주세요.');
+    if(code==='wrong_password'&&action!=='login'&&$('#login').hidden)logout('비밀번호가 바뀌었어요. 다시 로그인해 주세요.');
     throw new Error(ERR[code]||code||'오류가 났어요.');
   }
   return res;
@@ -416,15 +425,19 @@ function setStatus(txt){
   const tm=lastLoad?new Date(lastLoad):null;
   $('#stTxt').textContent=(USER?USER+' · ':'')+(tm?(tm.getMonth()+1)+'/'+tm.getDate()+' '+pad(tm.getHours())+':'+pad(tm.getMinutes())+' 동기화':'');
 }
+let loading=false;
+function setLoading(b){loading=b;document.querySelector('.app').classList.toggle('loading',b);if(!items.length)renderDetail()}
+function applyLoad(d){
+  USER=d.user;fromServer(d);lastLoad=Date.now();
+  try{localStorage.setItem('gb-cache',JSON.stringify({items:d.items,accounts:d.accounts,cats:d.cats}));localStorage.setItem('gb-user',USER)}catch(e){}
+  render();setStatus();
+}
 async function refresh(silent){
-  if(DEMO||!PW)return;
-  setStatus('불러오는 중…');
-  try{
-    const d=await call('load');
-    USER=d.user;fromServer(d);lastLoad=Date.now();
-    try{localStorage.setItem('gb-cache',JSON.stringify({items:d.items,accounts:d.accounts,cats:d.cats}));localStorage.setItem('gb-user',USER)}catch(e){}
-    render();setStatus();
-  }catch(e){setStatus('불러오지 못했어요 · 설정에서 새로고침');if(!silent)toast(e.message)}
+  if(DEMO||!PW||loading)return;
+  setStatus('불러오는 중…');setLoading(true);
+  try{applyLoad(await call('load'))}
+  catch(e){setStatus('불러오지 못했어요 · 설정에서 새로고침');if(!silent)toast(e.message)}
+  finally{setLoading(false)}
 }
 function showLogin(msg){$('#login').hidden=false;$('#lgErr').textContent=msg||'';setTimeout(()=>{try{$('#lgPw').focus()}catch(e){}},60)}
 function logout(msg){
@@ -512,7 +525,7 @@ function renderDetail(){
     const sub=(mv?accName(t.acc)+' → '+accName(t.to):accName(t.acc))+(t.by&&t.by!=='기존 데이터'?' · '+t.by:'');
     const sign=mv?'':t.type==='out'?'-':'+';
     return `<li><button type="button" class="it" data-id="${t.id}"><span class="cat${mv?' mv':''}">${esc(mv?'이체':t.cat)}</span><span class="mm"><b>${esc(t.memo||(mv?'통장 이체':t.cat))}</b><small>${esc(sub)}</small></span><span class="amt ${mv?'mv':t.type}">${sign}${won(t.amt)}</span></button></li>`;
-  }).join(''):'<li class="empty-msg">내역이 없어요.<br>아래 <b>+ 입력</b> 버튼으로 추가하세요.</li>';
+  }).join(''):(loading&&!items.length?'<li class="empty-msg">가계부를 불러오는 중이에요…</li>':'<li class="empty-msg">내역이 없어요.<br>아래 <b>+ 입력</b> 버튼으로 추가하세요.</li>');
 }
 
 function move(n){
@@ -799,15 +812,16 @@ function loadReal(d){
 $('#lgForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const pw=$('#lgPw').value;if(!pw){$('#lgErr').textContent='비밀번호를 입력해 주세요.';return}
-  const b=$('#lgBtn');b.disabled=true;b.textContent='확인 중…';PW=pw;
+  const b=$('#lgBtn');b.disabled=true;b.textContent='확인 중…';PW=pw;$('#lgForm').classList.add('lgbusy');
   try{
-    const r=await call('login');USER=r.user;
-    try{localStorage.setItem('gb-pw',PW);localStorage.setItem('gb-user',USER)}catch(err){}
-    $('#login').hidden=true;$('#lgPw').value='';$('#lgErr').textContent='';
+    const d=await call('load');
+    try{localStorage.setItem('gb-pw',PW)}catch(err){}
     vy=now.getFullYear();vm=now.getMonth();sel=T;
-    await refresh();toast(USER+'님, 반가워요');
+    applyLoad(d);
+    $('#login').hidden=true;$('#lgPw').value='';$('#lgErr').textContent='';
+    toast(USER+'님, 반가워요');
   }catch(err){PW='';$('#lgErr').textContent=err.message}
-  finally{b.disabled=false;b.textContent='시작하기'}
+  finally{b.disabled=false;b.textContent='시작하기';$('#lgForm').classList.remove('lgbusy')}
 });
 $('#setBtn').addEventListener('click',()=>{
   $('#setUser').innerHTML=DEMO?'미리보기 모드<b>저장되지 않아요</b>':'로그인<b>'+esc(USER||'-')+'</b>';
