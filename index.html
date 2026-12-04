@@ -1387,7 +1387,13 @@ $('#sugs').addEventListener('click',e=>{
   try{$('#memo').blur()}catch(err){}
 });
 
-{const app=document.querySelector('.app'),short=window.matchMedia('(max-height:500px)');app.addEventListener('scroll',()=>{if(app.scrollLeft)app.scrollLeft=0;if(!short.matches&&app.scrollTop)app.scrollTop=0})}
+{const app=document.querySelector('.app'),short=window.matchMedia('(max-height:500px)');
+  const fix=()=>{if(app.scrollLeft)app.scrollLeft=0;if(!short.matches&&app.scrollTop)app.scrollTop=0;if(!short.matches&&(document.scrollingElement||document.documentElement).scrollTop)window.scrollTo(0,0)};
+  app.addEventListener('scroll',fix);
+  const later=()=>{fix();requestAnimationFrame(fix);setTimeout(fix,150);setTimeout(fix,500)};
+  if(short.addEventListener)short.addEventListener('change',later);else if(short.addListener)short.addListener(later);
+  window.addEventListener('resize',later);window.addEventListener('orientationchange',later);
+}
 start();
 }
 </script>
