@@ -368,6 +368,24 @@ input.sw:focus-visible{outline:2px solid var(--out);outline-offset:2px}
 .tg12 .tg i{width:min(10px,34%)}
 .tl.t12{grid-template-columns:repeat(12,minmax(0,1fr))}
 .trend.t12{grid-template-columns:repeat(12,minmax(0,1fr));gap:2px}
+
+/* ---------- 아이폰 가로(높이가 낮은 화면): 화면 전체를 한 번에 스크롤 ---------- */
+@media(max-height:500px){
+  .app{display:block;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  main{overflow:visible;padding-bottom:calc(env(safe-area-inset-bottom) + 90px)}
+  header,main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  .wk{position:static}
+  .detail{position:static;max-height:none}
+  .d{height:auto;min-height:70px;padding:6px 2px 8px}
+  .d .n{width:28px;height:28px;line-height:28px}
+  .d .o,.d .i,.d .m{font-size:12px}
+  .fab,.back,.sheet,.ana,.login,.toast,.loadbar{position:fixed}
+  .fab{right:max(18px,calc(env(safe-area-inset-right) + 12px));bottom:calc(env(safe-area-inset-bottom) + 14px);height:52px}
+  .sheet{max-height:94%}
+  .ana .abody{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  .ah{padding-top:10px}
+  header{padding-top:calc(env(safe-area-inset-top) + 10px)}
+}
 </style>
 </head>
 <body>
@@ -1369,7 +1387,7 @@ $('#sugs').addEventListener('click',e=>{
   try{$('#memo').blur()}catch(err){}
 });
 
-{const app=document.querySelector('.app');app.addEventListener('scroll',()=>{if(app.scrollTop||app.scrollLeft){app.scrollTop=0;app.scrollLeft=0}})}
+{const app=document.querySelector('.app'),short=window.matchMedia('(max-height:500px)');app.addEventListener('scroll',()=>{if(app.scrollLeft)app.scrollLeft=0;if(!short.matches&&app.scrollTop)app.scrollTop=0})}
 start();
 }
 </script>
