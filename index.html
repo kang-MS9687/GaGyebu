@@ -386,6 +386,7 @@ input.sw:focus-visible{outline:2px solid var(--out);outline-offset:2px}
   .ah{padding-top:10px}
   header{padding-top:calc(env(safe-area-inset-top) + 10px)}
 }
+.it.pend{opacity:.55}
 </style>
 </head>
 <body>
@@ -625,7 +626,11 @@ function fromServer(d){
   CATS.out=d.cats.out.slice();CATS.in=d.cats.in.slice();
   items=d.items.map(rowToItem);
 }
+let pending=0;
+function setPending(d){pending=Math.max(0,pending+d);setStatus()}
+window.addEventListener('beforeunload',e=>{if(pending){e.preventDefault();e.returnValue=''}});
 function setStatus(txt){
+  if(!DEMO&&pending&&!txt){$('#stTxt').textContent='저장 중 '+pending+'건…';return}
   if(DEMO){$('#stTxt').textContent='미리보기 모드 · 입력한 내용은 저장되지 않아요';return}
   if(txt){$('#stTxt').textContent=txt;return}
   const tm=lastLoad?new Date(lastLoad):null;
@@ -639,7 +644,7 @@ function applyLoad(d){
   render();setStatus();
 }
 async function refresh(silent){
-  if(DEMO||!PW||loading)return;
+  if(DEMO||!PW||loading||pending)return;
   setStatus('불러오는 중…');setLoading(true);
   try{applyLoad(await call('load'))}
   catch(e){setStatus('불러오지 못했어요 · 설정에서 새로고침');if(!silent)toast(e.message)}
@@ -733,9 +738,9 @@ function renderDetail(){
   const hidLi=hid.length?`<li class="hidint">이자 ${hid.length}건 숨김 · +${won(hid.reduce((s,t)=>s+t.amt,0))}</li>`:'';
   $('#list').innerHTML=list.length?list.map(t=>{
     const mv=t.type==='move';
-    const sub=(mv?accName(t.acc)+' → '+accName(t.to):accName(t.acc))+(t.by&&t.by!=='기존 데이터'?' · '+t.by:'');
+    const sub=(mv?accName(t.acc)+' → '+accName(t.to):accName(t.acc))+(t.pending?' · 저장 중…':(t.by&&t.by!=='기존 데이터'?' · '+t.by:''));
     const sign=mv?'':t.type==='out'?'-':'+';
-    return `<li><button type="button" class="it" data-id="${t.id}"><span class="cat${mv?' mv':''}">${esc(mv?'이체':t.cat)}</span><span class="mm"><b>${esc(t.memo||(mv?'통장 이체':t.cat))}</b><small>${esc(sub)}</small></span><span class="amt ${mv?'mv':t.type}">${sign}${won(t.amt)}</span></button></li>`;
+    return `<li><button type="button" class="it${t.pending?' pend':''}" data-id="${t.id}"><span class="cat${mv?' mv':''}">${esc(mv?'이체':t.cat)}</span><span class="mm"><b>${esc(t.memo||(mv?'통장 이체':t.cat))}</b><small>${esc(sub)}</small></span><span class="amt ${mv?'mv':t.type}">${sign}${won(t.amt)}</span></button></li>`;
   }).join(''):(loading&&!items.length?'<li class="empty-msg">가계부를 불러오는 중이에요…</li>':'<li class="empty-msg">내역이 없어요.<br>아래 <b>+ 입력</b> 버튼으로 추가하세요.</li>');
   if(hidLi)$('#list').insertAdjacentHTML('beforeend',hidLi);
 }
@@ -780,6 +785,7 @@ function addCat(){
 }
 function disarm(){armed=false;$('#del').classList.remove('arm');$('#del').textContent='삭제'}
 function openSheet(t){
+  if(t&&t.pending){toast('아직 저장 중이에요. 잠시 후 다시 눌러 주세요');return}
   editId=t?t.id:null;
   $('#shTitle').textContent=t?'내역 수정':'새 내역';
   const type=t?t.type:'out';
@@ -875,12 +881,23 @@ document.querySelector('.quick').addEventListener('click',e=>{
 });
 $('#del').addEventListener('click',()=>{
   if(!armed){armed=true;$('#del').classList.add('arm');$('#del').textContent='정말 삭제?';return}
-  if(busy)return;
-  const btn=f.querySelector('.save');setBusy(true);
-  call('deleteItem',{id:editId}).then(()=>{
-    items=items.filter(t=>t.id!==editId);closeSheet();render();toast('삭제했어요');
-  }).catch(err=>{$('#err').textContent=err.message}).finally(()=>setBusy(false,btn));
+  const id=editId,t=items.find(x=>x.id===id),idx=items.indexOf(t);
+  items=items.filter(x=>x!==t);closeSheet();render();
+  if(DEMO){toast('삭제했어요');return}
+  setPending(1);
+  call('deleteItem',{id}).then(()=>toast('삭제했어요'))
+    .catch(err=>{if(t){items.splice(Math.min(idx,items.length),0,t);render()}toast('삭제하지 못했어요 · '+err.message)})
+    .finally(()=>setPending(-1));
 });
+function fillForm(rec){
+  f.elements.type.value=rec.type;applyType(rec.type);
+  setCats(rec.type==='move'?'out':rec.type,rec.cat);setAccs(rec.acc,rec.to);
+  $('#amt').value=rec.amt.toLocaleString('ko-KR');$('#memo').value=rec.memo||'';$('#date').value=rec.date;
+}
+function reopenFailed(rec,id,msg){
+  if($('#back').classList.contains('open')){toast(msg+' · 다시 입력해 주세요');return}
+  openSheet(id?items.find(x=>x.id===id):null);fillForm(rec);$('#err').textContent=msg;
+}
 f.addEventListener('submit',e=>{
   e.preventDefault();
   endCatEdit();
@@ -898,15 +915,22 @@ f.addEventListener('submit',e=>{
     cat='이체';
   }else{cat=f.elements.cat.value;if(acc){lastAcc=acc;try{localStorage.setItem('gb-acc',acc)}catch(err){}}}
   const rec={type,cat,memo,amt,date,acc,to};
-  if(busy)return;
-  const btn=f.querySelector('.save'),wasEdit=!!editId;setBusy(true,btn);
-  call('saveItem',{item:{id:editId||undefined,date,type:K2T[type],cat:type==='move'?'':cat,amt,acc:accName(acc),to:type==='move'?accName(to):'',memo}}).then(r=>{
-    if(r){const t=rowToItem(r.item);const i=items.findIndex(x=>x.id===t.id);if(i>=0)items[i]=t;else items.push(t)}
-    else if(editId)Object.assign(items.find(t=>t.id===editId),rec);
-    else items.push({id:nid++,...rec});
-    sel=date;const [y,m]=date.split('-').map(Number);vy=y;vm=m-1;
-    closeSheet();render();toast(wasEdit?'수정했어요':'저장했어요');
-  }).catch(err=>{$('#err').textContent=err.message}).finally(()=>setBusy(false,btn));
+  const wasEdit=!!editId,eid=editId;
+  let tmp=null,old=null;
+  if(wasEdit){const t=items.find(x=>x.id===eid);old=Object.assign({},t);Object.assign(t,rec,{pending:true})}
+  else{tmp=Object.assign({id:-(Date.now()*10+Math.floor(Math.random()*10)),by:USER,pending:true},rec);items.push(tmp)}
+  sel=date;const [y,m]=date.split('-').map(Number);vy=y;vm=m-1;
+  closeSheet();render();
+  if(DEMO){const t=wasEdit?items.find(x=>x.id===eid):tmp;delete t.pending;if(!wasEdit)t.id=nid++;render();toast(wasEdit?'수정했어요':'저장했어요');return}
+  setPending(1);
+  call('saveItem',{item:{id:eid||undefined,date,type:K2T[type],cat:type==='move'?'':cat,amt,acc:accName(acc),to:type==='move'?accName(to):'',memo}}).then(r=>{
+    const nt=rowToItem(r.item),i=items.findIndex(x=>x.id===(wasEdit?eid:tmp.id));
+    if(i>=0)items[i]=nt;else items.push(nt);
+    render();toast(wasEdit?'수정했어요':'저장했어요');
+  }).catch(err=>{
+    if(wasEdit){const i=items.findIndex(x=>x.id===eid);if(i>=0)items[i]=old}else items=items.filter(x=>x!==tmp);
+    render();reopenFailed(rec,wasEdit?eid:null,'저장하지 못했어요 · '+err.message);
+  }).finally(()=>setPending(-1));
 });
 
 /* ---------- 분석 ---------- */
