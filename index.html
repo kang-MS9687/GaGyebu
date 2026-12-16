@@ -1441,6 +1441,20 @@ $('#setBtn').addEventListener('click',()=>{
   $('#back').classList.add('open');$('#setSheet').classList.add('open');
 });
 $('#setClose').addEventListener('click',closeSheet);
+/* 시트를 아래로 끌어내려 닫기 */
+document.querySelectorAll('.sheet').forEach(sh=>{
+  let y0=0,x0=0,t0=0,dy=0,drag=false,ok=false;
+  const base=()=>matchMedia('(min-width:768px)').matches?'translateX(-50%) ':'';
+  sh.addEventListener('touchstart',e=>{if(e.touches.length!==1)return;y0=e.touches[0].clientY;x0=e.touches[0].clientX;t0=Date.now();dy=0;drag=false;ok=sh.scrollTop<=0},{passive:true});
+  sh.addEventListener('touchmove',e=>{
+    if(!ok)return;const y=e.touches[0].clientY-y0,x=e.touches[0].clientX-x0;
+    if(!drag){if(y>8&&y>Math.abs(x)*1.2&&sh.scrollTop<=0){drag=true;y0+=8;sh.style.transition='none'}else{if(y<-4||Math.abs(x)>12)ok=false;return}}
+    dy=Math.max(0,e.touches[0].clientY-y0);e.preventDefault();sh.style.transform=base()+'translateY('+dy+'px)';
+  },{passive:false});
+  const end=()=>{if(!drag)return;drag=false;const v=dy/Math.max(1,Date.now()-t0);sh.style.transition='';
+    if(dy>110||(dy>40&&v>.45)){sh.style.transform='';closeSheet()}else sh.style.transform=''};
+  sh.addEventListener('touchend',end);sh.addEventListener('touchcancel',end);
+});
 function applyTheme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('gb-theme',t)}catch(e){}const m=$('#themeColor');if(m)m.content=t==='dark'?'#172033':'#ffffff';if($('#ana').classList.contains('open'))drawAsset()}
 $('#swDark').addEventListener('change',e=>applyTheme(e.target.checked?'dark':'light'));
 {const m=$('#themeColor');if(m&&document.documentElement.dataset.theme==='dark')m.content='#172033'}
@@ -1464,7 +1478,7 @@ document.addEventListener('visibilitychange',()=>{
 async function start(){
   let demo=null;
   try{const r=await fetch('data.json',{cache:'no-store'});if(r.ok)demo=await r.json()}catch(e){}
-  if(demo){DEMO=true;loadReal(demo);gifts=demoGifts();render();setStatus();return}
+  if(demo){DEMO=true;loadReal(demo);gifts=demo.gifts?demo.gifts.map(giftRow):demoGifts();render();setStatus();return}
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(!PW){render();setStatus(' ');showLogin();return}
   try{const c=JSON.parse(localStorage.getItem('gb-cache')||'null');if(c){fromServer(c);render();setStatus('저장된 데이터 표시 중 · 새로 불러오는 중…')}}catch(e){}
@@ -1632,7 +1646,7 @@ $('#sugs').addEventListener('click',e=>{
 });
 
 /* ---------- 경조사 장부 ---------- */
-const G_REL=['가족','친척','친구','직장','교회','이웃','기타'],G_EV=['결혼','장례','출산','돌','생일','명절','집들이','병문안','기타'];
+const G_REL=['가족','친척','친구','직장','교회','이웃','기타'],G_EV=['결혼','장례','출산','백일','돌','생일','명절','어버이날','집들이','병문안','기타'];
 const G_LINK='비정기지출',G_SRC=[G_LINK,'문식','현영'],G_CAT_OUT='선물',G_CAT_IN='용돈';
 let gSrcSel=G_LINK;try{gSrcSel=localStorage.getItem('gb-gsrc')||G_LINK}catch(e){}
 let gifts=[],gKindF='all',gView='list',gEdit=null,gRelSel='',gEvSel='',gArmed=false;
