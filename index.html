@@ -501,6 +501,24 @@ header{padding:calc(env(safe-area-inset-top) + 12px) 4px 6px}
 .dleg span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dleg b{font-variant-numeric:tabular-nums}
 @media(min-width:768px){.dsvg{width:160px;height:160px}.dleg{font-size:14px}}
+
+/* 연·월 고르기 팝업 */
+.mchev{display:inline-block;width:7px;height:7px;margin:0 0 4px 8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);vertical-align:middle}
+#mtitle[aria-expanded=true] .mchev{transform:rotate(-135deg);margin-bottom:-1px}
+.mpk-bg{position:absolute;inset:0;z-index:12}
+.mpk{position:absolute;z-index:13;background:var(--card);border-radius:18px;padding:12px;box-shadow:0 12px 40px -8px rgb(15 27 51/.35),0 0 0 1px var(--line);opacity:0;transform:translateY(-6px) scale(.98);transform-origin:top center;transition:opacity .15s,transform .15s}
+.mpk.open{opacity:1;transform:none}
+.mpk-y{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.mpk-y b{font-size:17px;font-variant-numeric:tabular-nums}
+.mpk-y button{width:40px;height:36px;border:0;border-radius:10px;background:var(--tint);color:var(--ink);font-size:20px;cursor:pointer}
+.mpk-y button:disabled{opacity:.3}
+.mpk-g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mpk-g button{position:relative;height:42px;border:0;border-radius:12px;background:none;color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.mpk-g button.now{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.mpk-g button.on{background:var(--fab);color:#fff;font-weight:700;box-shadow:none}
+.mpk-g button i{position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--fab)}
+.mpk-g button.on i{background:#fff}
+.mpk-now{display:block;width:100%;height:40px;margin-top:10px;border:0;border-radius:12px;background:var(--tint);color:var(--fab);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 </style>
 </head>
 <body>
@@ -509,7 +527,7 @@ header{padding:calc(env(safe-area-inset-top) + 12px) 4px 6px}
   <header>
     <div class="mrow">
       <button type="button" class="ib" id="prev" aria-label="이전 달">‹</button>
-      <button type="button" class="mt" id="mtitle" title="눌러서 오늘로 이동">가계부</button>
+      <button type="button" class="mt" id="mtitle" aria-haspopup="dialog" aria-expanded="false">가계부</button>
       <button type="button" class="ib" id="next" aria-label="다음 달">›</button>
       <span class="sp"></span>
       <button type="button" class="ib ico" id="srchBtn" aria-label="검색"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
@@ -535,6 +553,12 @@ header{padding:calc(env(safe-area-inset-top) + 12px) 4px 6px}
     </section>
   </main>
   <button type="button" class="fab" id="fab" hidden><i>+</i>입력</button>
+  <div class="mpk-bg" id="mpkBg" hidden></div>
+  <div class="mpk" id="mpk" role="dialog" aria-label="연도와 월 고르기" hidden>
+    <div class="mpk-y"><button type="button" id="mpkPrev" aria-label="이전 해">‹</button><b id="mpkYear"></b><button type="button" id="mpkNext" aria-label="다음 해">›</button></div>
+    <div class="mpk-g" id="mpkGrid"></div>
+    <button type="button" class="mpk-now" id="mpkNow">이번 달로</button>
+  </div>
   <nav class="tabbar" id="tabbar" aria-label="메뉴">
     <button type="button" data-tab="cal" aria-current="page"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>달력</span></button>
     <button type="button" data-tab="ana"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.4A9 9 0 0 1 20.6 9H15z"/></svg><span>분석</span></button>
@@ -839,7 +863,7 @@ function flushCats(){
 }
 
 function render(){
-  $('#mtitle').textContent=vy+'년 '+(vm+1)+'월';
+  $('#mtitle').innerHTML=vy+'년 '+(vm+1)+'월<i class="mchev" aria-hidden="true"></i>';
   const pre=vy+'-'+pad(vm+1)+'-';
   let o=0,inc=0;const by={};
   for(const t of items){
@@ -993,7 +1017,34 @@ $('#grid').addEventListener('click',e=>{const b=e.target.closest('.d[data-k]');i
 $('#list').addEventListener('click',e=>{const b=e.target.closest('.it');if(b)openSheet(items.find(t=>t.id===Number(b.dataset.id)))});
 $('#prev').addEventListener('click',()=>move(-1));
 $('#next').addEventListener('click',()=>move(1));
-$('#mtitle').addEventListener('click',()=>{vy=now.getFullYear();vm=now.getMonth();sel=T;render()});
+let mpkY=vy;
+function goYM(y,m){vy=y;vm=m;const pre=vy+'-'+pad(vm+1)+'-';sel=T.startsWith(pre)?T:pre+'01';render();$('main').scrollTop=0}
+function renderMpk(){
+  $('#mpkYear').textContent=mpkY+'년';
+  const has=new Set();for(const t of items)if(t.date.startsWith(mpkY+'-'))has.add(Number(t.date.slice(5,7))-1);
+  const ty=now.getFullYear(),tm=now.getMonth();
+  $('#mpkGrid').innerHTML=Array.from({length:12},(_,m)=>`<button type="button" data-m="${m}" class="${mpkY===vy&&m===vm?'on':''}${mpkY===ty&&m===tm?' now':''}"${mpkY===vy&&m===vm?' aria-current="true"':''}>${m+1}월${has.has(m)?'<i></i>':''}</button>`).join('');
+  const minY=items.reduce((a,t)=>Math.min(a,Number(t.date.slice(0,4))),ty);
+  $('#mpkPrev').disabled=mpkY<=Math.min(minY,vy);$('#mpkNext').disabled=mpkY>=Math.max(ty+1,vy);
+}
+function openMpk(){
+  mpkY=vy;renderMpk();
+  const r=$('#mtitle').getBoundingClientRect(),app=document.querySelector('.app').getBoundingClientRect();
+  const w=Math.min(300,app.width-24),left=Math.max(12,Math.min(r.left-app.left+r.width/2-w/2,app.width-w-12));
+  const pk=$('#mpk');pk.style.width=w+'px';pk.style.left=left+'px';pk.style.top=(r.bottom-app.top+document.querySelector('.app').scrollTop+6)+'px';
+  pk.hidden=false;$('#mpkBg').hidden=false;$('#mtitle').setAttribute('aria-expanded','true');
+  requestAnimationFrame(()=>pk.classList.add('open'));
+}
+function closeMpk(){const pk=$('#mpk');if(pk.hidden)return;pk.classList.remove('open');pk.hidden=true;$('#mpkBg').hidden=true;$('#mtitle').setAttribute('aria-expanded','false')}
+$('#mtitle').addEventListener('click',()=>{$('#mpk').hidden?openMpk():closeMpk()});
+$('#mpkBg').addEventListener('click',closeMpk);
+$('#mpkPrev').addEventListener('click',()=>{mpkY--;renderMpk()});
+$('#mpkNext').addEventListener('click',()=>{mpkY++;renderMpk()});
+$('#mpkGrid').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;closeMpk();goYM(mpkY,Number(b.dataset.m))});
+$('#mpkNow').addEventListener('click',()=>{closeMpk();goYM(now.getFullYear(),now.getMonth())});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMpk()});
+$('main').addEventListener('scroll',closeMpk,{passive:true});
+window.addEventListener('resize',closeMpk);
 $('#fab').addEventListener('click',()=>openSheet(null));
 $('#back').addEventListener('click',closeSheet);
 $('#close').addEventListener('click',closeSheet);
