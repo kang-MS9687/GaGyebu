@@ -1,7 +1,7 @@
 // 우리집 가계부 - 서비스 워커
 // 화면 파일은 "인터넷 먼저, 안 되면 저장본" 방식이라 GitHub에 새 버전을 올리면 다음에 열 때 바로 적용됩니다.
 // 데이터(구글 Apps Script) 요청은 건드리지 않습니다.
-const CACHE = 'gagyebu-v2';
+const CACHE = 'gagyebu-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
